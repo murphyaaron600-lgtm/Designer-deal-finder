@@ -1,0 +1,128 @@
+{
+  "manifest_version": 3,
+  "name": "Designer Deal Finder",
+  "version": "1.0",
+  "description": "Find the cheapest designer prices across the web",
+  "permissions": [
+    "activeTab",
+    "storage",
+    "tabs",
+    "scripting"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup/popup.html",
+    "default_icon": {
+      "16": "assets/icon-16.png",
+      "48": "assets/icon-48.png",
+      "128": "assets/icon-128.png"
+    }
+  },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["content.js"]
+    }
+  ]
+}
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (msg.action === "findDeals") {
+    // Get the active tab
+    chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+      let tabId = tabs[0].id;
+
+      chrome.scripting.executeScript(
+        {
+          target: { tabId: tabId },
+          files: ["content.js"]
+        },
+        () => {
+          // After injecting, send message to content.js
+          chrome.tabs.sendMessage(tabId, { action: "scrapePrices" }, (response) => {
+            sendResponse(response);
+          });
+        }
+      );
+    });
+    return true; // important for async sendResponse
+  }
+});
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (msg.action === "scrapePrices") {
+    const prices = [...document.querySelectorAll("span, div, p")]
+      .map(el => el.innerText.trim())
+      .filter(text => /^\$\d+/.test(text)); // matches $123 style text
+
+    sendResponse({ deals: prices.length ? prices : ["No prices found"] });
+  }
+});
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Designer Deal Finder</title>
+  <style>
+    body { font-family: Arial, sans-serif; padding: 10px; width: 220px; }
+    ul { padding-left: 15px; }
+  </style>
+</head>
+<body>
+  <h3>Deals Found</h3>
+  <ul id="deals"></ul>
+  <script src="popup.js"></script>
+</body>
+</html>
+document.addEventListener("DOMContentLoaded", () => {
+  chrome.runtime.sendMessage({ action: "findDeals" }, (response) => {
+    const dealsList = document.getElementById("deals");
+    dealsList.innerHTML = ""; // clear old results
+
+    if (response && response.deals) {
+      response.deals.forEach(deal => {
+        let li = document.createElement("li");
+        li.textContent = deal;
+        dealsList.appendChild(li);
+      });
+    } else {
+      dealsList.innerHTML = "<li>No deals found</li>";
+    }
+  });
+});
+// Collect visible prices from the page
+function scrapePrices() {
+  return [...document.querySelectorAll("span, div, p")]
+    .map(el => el.innerText.trim())
+    .filter(text => /^\$\d+/.test(text)); // matches $123
+}
+
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (msg.action === "scrapePrices") {
+    const prices = scrapePrices();
+    sendResponse({ deals: prices.length ? prices : ["No prices found"] });
+  }
+});
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (msg.action === "findDeals") {
+    chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+      const tabId = tabs[0].id;
+
+      chrome.tabs.sendMessage(tabId, { action: "scrapePrices" }, (response) => {
+        sendResponse(response);
+      });
+    });
+    return true; // keep sendResponse alive async
+  }
+});
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (msg.action === "scrapePrices") {
+    const prices = [...document.querySelectorAll("span, div, p")]
+      .map(el => el.innerText.trim())
+      .filter(text => /^\$\d+/.test(text));
+
+    sendResponse({ deals: prices.length ? prices : ["No prices found"] });
+  }
+});
